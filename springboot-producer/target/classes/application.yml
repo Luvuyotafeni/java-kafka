@@ -1,0 +1,68 @@
+spring:
+  application:
+    name: springboot-payment-producer
+
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      # ── Reliability ──────────────────────────────────────────────────────────
+      # acks=all: leader waits for ALL in-sync replicas to acknowledge the write.
+      # Combined with min.insync.replicas=1 on this single-broker dev setup this
+      # is equivalent to acks=1, but the config is production-correct so it works
+      # unchanged when you promote to a multi-broker cluster with RF=3 + MIR=2.
+      acks: all
+
+      # Idempotence: the broker assigns this producer a PID and tracks per-
+      # partition sequence numbers. Duplicates from retries are dropped server-
+      # side — giving exactly-once delivery within a single producer session.
+      # Enabling this also forces acks=all and retries=MAX_INT automatically.
+      properties:
+        enable.idempotence: true
+
+        # Retry window: total time (ms) the producer will attempt delivery,
+        # including backoff intervals. 2 minutes is a safe production default.
+        delivery.timeout.ms: 120000
+
+        # Backoff between retries — avoids hammering a recovering broker.
+        retry.backoff.ms: 100
+
+        # Max in-flight requests per connection must be ≤ 5 when idempotence is
+        # enabled to allow the broker to detect and discard out-of-order retries.
+        max.in.flight.requests.per.connection: 5
+
+        # ── Performance ───────────────────────────────────────────────────────
+        # linger.ms: how long the sender waits to fill a batch before flushing.
+        # Even 5 ms dramatically improves batch fill rate and compression ratio
+        # without meaningful latency impact for payment events.
+        linger.ms: 5
+
+        # batch.size: maximum batch size in bytes before an immediate flush.
+        # 32 KB is a reasonable default; tune up for high-throughput topics.
+        batch.size: 32768
+
+        # Compression applied per batch. lz4 is the best default: near-zero
+        # decompression overhead on consumers, good ratio on JSON payloads.
+        compression.type: lz4
+
+        # Total memory the record accumulator can use across all partitions.
+        # When full, send() blocks for max.block.ms then throws BufferExhausted.
+        buffer.memory: 33554432
+
+        # How long send() will block waiting for buffer space before throwing.
+        max.block.ms: 5000
+
+      # ── Serialisation ────────────────────────────────────────────────────────
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+
+topic:
+  payment-initiated: payment-initiated
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
